@@ -2,7 +2,9 @@ package slashcommands
 
 import (
 	"fmt"
+	"log"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -78,7 +80,7 @@ func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, op
 			Content: "loading xD",
 		},
 	}); err != nil {
-		fmt.Println("Error acknowledging resolve-users interaction:", err)
+		log.Printf("[resolve-users] error acknowledging interaction: %v", err)
 		return
 	}
 
@@ -93,40 +95,44 @@ func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, op
 		return
 	}
 
+	log.Printf("[resolve-users] guild=%s resolving %d usernames", i.GuildID, len(usernames))
+	members, err := getAllGuildMembers(s, i.GuildID)
+	if err != nil {
+		respondAdminError(s, i, fmt.Sprintf("Error getting guild members: %v", err))
+		return
+	}
+	log.Printf("[resolve-users] guild=%s fetched %d guild members", i.GuildID, len(members))
+
+	usernameMembers := make(map[string]*discordgo.Member)
+	displayNameMembers := make(map[string]*discordgo.Member)
+	for _, member := range members {
+		if member == nil || member.User == nil {
+			continue
+		}
+		usernameMembers[strings.ToLower(member.User.Username)] = member
+		if member.Nick != "" {
+			displayNameMembers[strings.ToLower(member.Nick)] = member
+		}
+		if member.User.GlobalName != "" {
+			displayNameMembers[strings.ToLower(member.User.GlobalName)] = member
+		}
+	}
+
 	lines := make([]string, 0, len(usernames))
+	resolvedCount := 0
 	for _, username := range usernames {
-		members, err := s.GuildMembersSearch(i.GuildID, username, 100)
-		if err != nil {
-			respondAdminError(s, i, fmt.Sprintf("Error searching for %q: %v", username, err))
-			return
-		}
-
-		var resolved *discordgo.Member
-		for _, member := range members {
-			if member.User != nil && strings.EqualFold(member.User.Username, username) {
-				resolved = member
-				break
-			}
-		}
-
+		resolved := usernameMembers[strings.ToLower(username)]
 		matchedByDisplayName := false
 		if resolved == nil {
-			for _, member := range members {
-				if member.User == nil {
-					continue
-				}
-				if strings.EqualFold(member.Nick, username) || strings.EqualFold(member.User.GlobalName, username) {
-					resolved = member
-					matchedByDisplayName = true
-					break
-				}
-			}
+			resolved = displayNameMembers[strings.ToLower(username)]
+			matchedByDisplayName = resolved != nil
 		}
 
 		if resolved == nil || resolved.User == nil {
 			lines = append(lines, fmt.Sprintf("%s: not found", username))
 			continue
 		}
+		resolvedCount++
 
 		note := ""
 		if matchedByDisplayName {
@@ -135,7 +141,31 @@ func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, op
 		lines = append(lines, fmt.Sprintf("%s `%s` <@%s>%s", username, resolved.User.ID, resolved.User.ID, note))
 	}
 
-	respondAdminResult(s, i, strings.Join(lines, "\n"))
+	log.Printf("[resolve-users] guild=%s resolved %d/%d usernames", i.GuildID, resolvedCount, len(usernames))
+	respondAdminLines(s, i, lines)
+}
+
+func getAllGuildMembers(s *discordgo.Session, guildID string) ([]*discordgo.Member, error) {
+	const pageSize = 1000
+
+	var members []*discordgo.Member
+	after := "0"
+	for {
+		page, err := s.GuildMembers(guildID, after, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return members, nil
+		}
+
+		members = append(members, page...)
+		log.Printf("[resolve-users] guild=%s fetched member page size=%d total=%d", guildID, len(page), len(members))
+		if len(page) < pageSize {
+			return members, nil
+		}
+		after = page[len(page)-1].User.ID
+	}
 }
 
 func respondAdminError(s *discordgo.Session, i *discordgo.InteractionCreate, message string) {
@@ -146,8 +176,51 @@ func respondAdminResult(s *discordgo.Session, i *discordgo.InteractionCreate, me
 	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
 		Content: &message,
 	}); err != nil {
-		fmt.Println("Error editing resolve-users interaction response:", err)
+		log.Printf("[resolve-users] error editing interaction response: %v", err)
 	}
+}
+
+func respondAdminLines(s *discordgo.Session, i *discordgo.InteractionCreate, lines []string) {
+	const maxMessageLength = 2000
+
+	chunks := make([]string, 0, (len(lines)+maxMessageLength-1)/maxMessageLength)
+	var current string
+	for _, line := range lines {
+		if current != "" && discordMessageLength(current)+1+discordMessageLength(line) > maxMessageLength {
+			chunks = append(chunks, current)
+			current = ""
+		}
+		if current == "" {
+			current = line
+		} else {
+			current += "\n" + line
+		}
+	}
+	if current != "" {
+		chunks = append(chunks, current)
+	}
+
+	if len(chunks) == 0 {
+		respondAdminResult(s, i, "No users resolved")
+		return
+	}
+	chunkLengths := make([]int, len(chunks))
+	for index, chunk := range chunks {
+		chunkLengths[index] = discordMessageLength(chunk)
+	}
+	log.Printf("[resolve-users] guild=%s sending %d response chunk(s), lengths=%v", i.GuildID, len(chunks), chunkLengths)
+	respondAdminResult(s, i, chunks[0])
+
+	for _, chunk := range chunks[1:] {
+		if _, err := s.FollowupMessageCreate(i.Interaction, true, &discordgo.WebhookParams{Content: chunk}); err != nil {
+			log.Printf("[resolve-users] error sending follow-up response: %v", err)
+			return
+		}
+	}
+}
+
+func discordMessageLength(message string) int {
+	return len(utf16.Encode([]rune(message)))
 }
 
 func handleClearWritePerms(s *discordgo.Session, i *discordgo.InteractionCreate) {
