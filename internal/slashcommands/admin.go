@@ -72,6 +72,16 @@ func init() {
 }
 
 func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, options []*discordgo.ApplicationCommandInteractionDataOption) {
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: "loading xD",
+		},
+	}); err != nil {
+		fmt.Println("Error acknowledging resolve-users interaction:", err)
+		return
+	}
+
 	if len(options) == 0 {
 		respondAdminError(s, i, "No usernames specified")
 		return
@@ -125,21 +135,19 @@ func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, op
 		lines = append(lines, fmt.Sprintf("%s `%s` <@%s>%s", username, resolved.User.ID, resolved.User.ID, note))
 	}
 
-	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Content: strings.Join(lines, "\n"),
-		},
-	})
+	respondAdminResult(s, i, strings.Join(lines, "\n"))
 }
 
 func respondAdminError(s *discordgo.Session, i *discordgo.InteractionCreate, message string) {
-	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{
-			Content: message,
-		},
-	})
+	respondAdminResult(s, i, message)
+}
+
+func respondAdminResult(s *discordgo.Session, i *discordgo.InteractionCreate, message string) {
+	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+		Content: &message,
+	}); err != nil {
+		fmt.Println("Error editing resolve-users interaction response:", err)
+	}
 }
 
 func handleClearWritePerms(s *discordgo.Session, i *discordgo.InteractionCreate) {
