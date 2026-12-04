@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/pajbot/pajbot2-discord/internal/roles"
@@ -150,4 +151,8 @@ func ResolveInviteCode(content string) (inviteCode string, ok bool) {
 	}
 
 	return "", false
+}
+
+func MessageLength(message string) int {
+	return utf8.RuneCountInString(message)
 }
