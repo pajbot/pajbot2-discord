@@ -2,6 +2,7 @@ package slashcommands
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -17,6 +18,19 @@ func init() {
 					Name:        "clear-write-perms",
 					Description: "b",
 					Type:        discordgo.ApplicationCommandOptionSubCommand,
+				},
+				{
+					Name:        "resolve-users",
+					Description: "Resolve usernames to user IDs and mentions",
+					Type:        discordgo.ApplicationCommandOptionSubCommand,
+					Options: []*discordgo.ApplicationCommandOption{
+						{
+							Name:        "usernames",
+							Description: "Newline-separated Discord usernames",
+							Type:        discordgo.ApplicationCommandOptionString,
+							Required:    true,
+						},
+					},
 				},
 			},
 			DefaultMemberPermissions: &perms,
@@ -38,6 +52,8 @@ func init() {
 				switch options[0].Name {
 				case "clear-write-perms":
 					handleClearWritePerms(s, i)
+				case "resolve-users":
+					handleResolveUsers(s, i, options[0].Options)
 
 				default:
 					s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
@@ -53,6 +69,77 @@ func init() {
 	}
 
 	register(cmd)
+}
+
+func handleResolveUsers(s *discordgo.Session, i *discordgo.InteractionCreate, options []*discordgo.ApplicationCommandInteractionDataOption) {
+	if len(options) == 0 {
+		respondAdminError(s, i, "No usernames specified")
+		return
+	}
+
+	usernames := strings.Fields(options[0].StringValue())
+	if len(usernames) == 0 {
+		respondAdminError(s, i, "No usernames specified")
+		return
+	}
+
+	lines := make([]string, 0, len(usernames))
+	for _, username := range usernames {
+		members, err := s.GuildMembersSearch(i.GuildID, username, 100)
+		if err != nil {
+			respondAdminError(s, i, fmt.Sprintf("Error searching for %q: %v", username, err))
+			return
+		}
+
+		var resolved *discordgo.Member
+		for _, member := range members {
+			if member.User != nil && strings.EqualFold(member.User.Username, username) {
+				resolved = member
+				break
+			}
+		}
+
+		matchedByDisplayName := false
+		if resolved == nil {
+			for _, member := range members {
+				if member.User == nil {
+					continue
+				}
+				if strings.EqualFold(member.Nick, username) || strings.EqualFold(member.User.GlobalName, username) {
+					resolved = member
+					matchedByDisplayName = true
+					break
+				}
+			}
+		}
+
+		if resolved == nil || resolved.User == nil {
+			lines = append(lines, fmt.Sprintf("%s: not found", username))
+			continue
+		}
+
+		note := ""
+		if matchedByDisplayName {
+			note = " (matched by display name)"
+		}
+		lines = append(lines, fmt.Sprintf("%s `%s` <@%s>%s", username, resolved.User.ID, resolved.User.ID, note))
+	}
+
+	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: strings.Join(lines, "\n"),
+		},
+	})
+}
+
+func respondAdminError(s *discordgo.Session, i *discordgo.InteractionCreate, message string) {
+	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: message,
+		},
+	})
 }
 
 func handleClearWritePerms(s *discordgo.Session, i *discordgo.InteractionCreate) {
