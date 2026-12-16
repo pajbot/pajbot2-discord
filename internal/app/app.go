@@ -469,12 +469,12 @@ func (a *App) OnMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 }
 
 func (a *App) OnMessageEdited(s *discordgo.Session, m *discordgo.MessageUpdate) {
-	messageContent, authorID, err := db.GetMessageFromDatabase(m.ID)
+	messageContent, authorID, contentChanged, err := db.UpdateMessageContentIfChanged(m.Message)
 	if err != nil {
 		fmt.Printf("on message edit: Error getting full message '%s': %s\n", m.ID, err)
 		return
 	}
-	if messageContent != m.Content && !serverconfig.ActionLogChannelIgnored(m.GuildID, m.ChannelID) {
+	if contentChanged && !serverconfig.ActionLogChannelIgnored(m.GuildID, m.ChannelID) {
 		targetChannel := channels.Get(m.GuildID, "action-log")
 		if targetChannel == "" {
 			fmt.Println("No channel set up for action log")
@@ -534,11 +534,6 @@ func (a *App) OnMessageEdited(s *discordgo.Session, m *discordgo.MessageUpdate) 
 			})
 			s.ChannelMessageSendEmbed(targetChannel, embed)
 		}
-	}
-
-	err = db.PushMessageIntoDatabase(m.Message)
-	if err != nil {
-		log.Println("Error pushing message into databasE (from edit):", err)
 	}
 
 	if inviteCode, ok := utils.ResolveInviteCode(m.Message.Content); ok && inviteCode != "forsen" {

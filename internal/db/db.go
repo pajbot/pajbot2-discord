@@ -60,6 +60,37 @@ func GetMessageFromDatabase(messageID string) (content string, authorID string, 
 	return
 }
 
+func UpdateMessageContentIfChanged(m *discordgo.Message) (oldContent, authorID string, changed bool, err error) {
+	tx, err := SQLClient.Begin()
+	if err != nil {
+		return "", "", false, err
+	}
+
+	const selectQuery = `SELECT content, author_id FROM discord_messages WHERE id=$1 FOR UPDATE`
+	err = tx.QueryRow(selectQuery, m.ID).Scan(&oldContent, &authorID)
+	if err != nil {
+		_ = tx.Rollback()
+		return "", "", false, err
+	}
+
+	if oldContent == m.Content {
+		err = tx.Commit()
+		return oldContent, authorID, false, err
+	}
+
+	const updateQuery = `UPDATE discord_messages SET content=$2 WHERE id=$1`
+	if _, err = tx.Exec(updateQuery, m.ID, m.Content); err != nil {
+		_ = tx.Rollback()
+		return "", "", false, err
+	}
+
+	if err = tx.Commit(); err != nil {
+		return "", "", false, err
+	}
+
+	return oldContent, authorID, true, nil
+}
+
 func GetThreadMessageFromDatabase(messageID string) (content string, authorID string, threadTitle string, err error) {
 	const query = `SELECT content, author_id, thread_title FROM discord_messages WHERE id=$1`
 	row := SQLClient.QueryRow(query, messageID)
