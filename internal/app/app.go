@@ -474,7 +474,7 @@ func (a *App) OnMessageEdited(s *discordgo.Session, m *discordgo.MessageUpdate) 
 		fmt.Printf("on message edit: Error getting full message '%s': %s\n", m.ID, err)
 		return
 	}
-	if contentChanged && !serverconfig.ActionLogChannelIgnored(m.GuildID, m.ChannelID) {
+	if contentChanged && (m.BeforeUpdate == nil || m.BeforeUpdate.Content != m.Content) && !serverconfig.ActionLogChannelIgnored(m.GuildID, m.ChannelID) {
 		targetChannel := channels.Get(m.GuildID, "action-log")
 		if targetChannel == "" {
 			fmt.Println("No channel set up for action log")
