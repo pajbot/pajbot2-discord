@@ -48,6 +48,16 @@ var (
 			DisplayName: "Member",
 			Description: "",
 		},
+		"wow-raid-leader": {
+			Name:        "wow-raid-leader",
+			DisplayName: "WoW raid leader",
+			Description: "The role allowed to grant the WoW raider role",
+		},
+		"wow-raider": {
+			Name:        "wow-raider",
+			DisplayName: "WoW raider",
+			Description: "The role granted by /wow grant-role",
+		},
 	}
 )
 
