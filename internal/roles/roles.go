@@ -125,6 +125,21 @@ func Grant(s *discordgo.Session, guildID, userID, roleName string) error {
 	return nil
 }
 
+// Revoke removes the given role from the given User ID.
+func Revoke(s *discordgo.Session, guildID, userID, roleName string) error {
+	roleID := GetSingle(guildID, roleName)
+	if roleID == "" {
+		return fmt.Errorf("no role '%s' set in %s", roleName, guildID)
+	}
+
+	fmt.Printf("Revoking %s role from %s\n", roleName, userID)
+	if err := s.GuildMemberRoleRemove(guildID, userID, roleID); err != nil {
+		return fmt.Errorf("role remove %s %s: %w", roleName, userID, err)
+	}
+
+	return nil
+}
+
 func Set(sqlClient *sql.DB, guildID, roleName, roleID string) error {
 	if !Valid(roleName) {
 		return fmt.Errorf("invalid role name: %s", roleName)
