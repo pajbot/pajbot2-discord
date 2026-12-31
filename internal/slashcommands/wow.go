@@ -27,6 +27,19 @@ func init() {
 						},
 					},
 				},
+				{
+					Type:        discordgo.ApplicationCommandOptionSubCommand,
+					Name:        "revoke-role",
+					Description: "Revoke the WoW raider role from a user",
+					Options: []*discordgo.ApplicationCommandOption{
+						{
+							Type:        discordgo.ApplicationCommandOptionUser,
+							Name:        "user",
+							Description: "User to revoke the WoW raider role from",
+							Required:    true,
+						},
+					},
+				},
 			},
 		},
 		handler: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
@@ -38,7 +51,9 @@ func init() {
 
 			switch options[0].Name {
 			case "grant-role":
-				wowGrantRole(s, i, options[0].Options)
+				wowRoleAction(s, i, options[0].Options, "grant")
+			case "revoke-role":
+				wowRoleAction(s, i, options[0].Options, "revoke")
 			default:
 				respondWowError(s, i, fmt.Sprintf("Unknown subcommand: %s", options[0].Name))
 			}
@@ -48,7 +63,7 @@ func init() {
 	register(cmd)
 }
 
-func wowGrantRole(s *discordgo.Session, i *discordgo.InteractionCreate, options []*discordgo.ApplicationCommandInteractionDataOption) {
+func wowRoleAction(s *discordgo.Session, i *discordgo.InteractionCreate, options []*discordgo.ApplicationCommandInteractionDataOption, action string) {
 	if i.Member == nil || i.Member.User == nil {
 		respondWowError(s, i, "Unable to identify the user running this command")
 		return
@@ -75,15 +90,27 @@ func wowGrantRole(s *discordgo.Session, i *discordgo.InteractionCreate, options 
 		return
 	}
 
-	if err := roles.Grant(s, i.GuildID, target.ID, "wow-raider"); err != nil {
-		respondWowError(s, i, fmt.Sprintf("Error granting WoW raider role: %s", err))
+	if action == "grant" {
+		err = roles.Grant(s, i.GuildID, target.ID, "wow-raider")
+	} else {
+		err = roles.Revoke(s, i.GuildID, target.ID, "wow-raider")
+	}
+	if err != nil {
+		respondWowError(s, i, fmt.Sprintf("Error %sing WoW raider role: %s", action, err))
 		return
+	}
+
+	verb := "Granted"
+	preposition := "to"
+	if action == "revoke" {
+		verb = "Revoked"
+		preposition = "from"
 	}
 
 	s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
-			Content: fmt.Sprintf("Granted the WoW raider role to <@%s>", target.ID),
+			Content: fmt.Sprintf("%s the WoW raider role %s <@%s>", verb, preposition, target.ID),
 		},
 	})
 }
