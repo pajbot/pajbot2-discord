@@ -48,6 +48,16 @@ var (
 			DisplayName: "Member",
 			Description: "",
 		},
+		"wow-raid-leader": {
+			Name:        "wow-raid-leader",
+			DisplayName: "WoW raid leader",
+			Description: "The role allowed to grant the WoW raider role",
+		},
+		"wow-raider": {
+			Name:        "wow-raider",
+			DisplayName: "WoW raider",
+			Description: "The role granted by /wow grant-role",
+		},
 	}
 )
 
@@ -110,6 +120,21 @@ func Grant(s *discordgo.Session, guildID, userID, roleName string) error {
 	fmt.Printf("Granting %s role to %s\n", roleName, userID)
 	if err := s.GuildMemberRoleAdd(guildID, userID, roleID); err != nil {
 		return fmt.Errorf("role add %s %s: %w", roleName, userID, err)
+	}
+
+	return nil
+}
+
+// Revoke removes the given role from the given User ID.
+func Revoke(s *discordgo.Session, guildID, userID, roleName string) error {
+	roleID := GetSingle(guildID, roleName)
+	if roleID == "" {
+		return fmt.Errorf("no role '%s' set in %s", roleName, guildID)
+	}
+
+	fmt.Printf("Revoking %s role from %s\n", roleName, userID)
+	if err := s.GuildMemberRoleRemove(guildID, userID, roleID); err != nil {
+		return fmt.Errorf("role remove %s %s: %w", roleName, userID, err)
 	}
 
 	return nil
